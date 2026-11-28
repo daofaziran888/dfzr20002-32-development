@@ -35,6 +35,16 @@ class HandoverService(BaseModuleService):
                 return False, validation["reason"]
         return True, ""
 
+    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+        # 完成交场统一走会展引擎：出具回执、核销签收、幂等重送，
+        # 保证工作台动作与引擎接口形成同一次最终接场。
+        if action == "完成交场":
+            result = exhibition.do_handover(entry_id)
+            if not result["ok"]:
+                return None, result["reason"]
+            return store.find(self.MODULE, entry_id), result["reason"]
+        return super().run_action(entry_id, action)
+
     def domain_snapshot(self) -> dict[str, Any]:
         base = super().domain_snapshot()
         rows = store.rows(self.MODULE)

@@ -78,9 +78,61 @@ export interface DAGStatus {
   node_count: number
 }
 
+export interface RecheckRecord {
+  id: number
+  checklist_id: number
+  '验收条目': string
+  booth_no: string
+  '补验原因': string
+  '申请人': string
+  status: string
+  conflict: string | null
+  requested_at: number
+}
+
+export interface HandoverReceipt {
+  '回执编号': string
+  '验收编号': string
+  handover_id: number
+  '登记编号': string
+  booth_no: string
+  '交出班组': string
+  '接收人员': string
+  '交接时刻': string
+  '核销签收': Record<string, unknown>[]
+  issued_at: number
+  status: string
+}
+
 export interface HandoverResult {
   ok: boolean
   reason: string
+  idempotent?: boolean
+  processed?: boolean
+  receipt?: HandoverReceipt
   handover?: Record<string, unknown>
   validation?: Record<string, unknown>
+  rechecks?: RecheckRecord[]
+}
+
+export interface HandoverReceiptQuery {
+  ok: boolean
+  issued: boolean
+  receipt: HandoverReceipt | null
+  handover: Record<string, unknown>
+  booth_no: string
+  message: string
+  same_processing?: boolean
+  '核销签收'?: Record<string, unknown>[]
+  rechecks?: RecheckRecord[]
+  unsigned_items?: Record<string, unknown>[]
+}
+
+export interface RecheckResult {
+  ok: boolean
+  reason: string
+  conflict?: boolean
+  recheck?: RecheckRecord
+  receipt?: HandoverReceipt
+  item?: Record<string, unknown>
 }

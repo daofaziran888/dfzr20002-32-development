@@ -111,6 +111,13 @@ class MemoryStore:
             booth_no = str(row.get("遗留事项", ""))
             if booth_no:
                 self._booth_handover_index.setdefault(booth_no, []).append(row)
+        # 交场回执：一张交场单只出具一张最终回执，按交场单 id 索引供持续回查
+        self._receipts: list[dict[str, Any]] = []
+        self._receipt_by_handover: dict[int, dict[str, Any]] = {}
+        self._receipt_seq = 0
+        # 复验请求记录（含被现场接班签字驳回的），按验收项/展位反查
+        self._rechecks: list[dict[str, Any]] = []
+        self._recheck_seq = 0
 
     def module_names(self) -> list[str]:
         return sorted(self._tables)
@@ -165,6 +172,54 @@ class MemoryStore:
 
     def booth_handover(self, booth_no: str) -> list[dict[str, Any]]:
         return self._booth_handover_index.get(booth_no, [])
+
+    # ---------- 交场回执与复验请求 ----------
+
+    def register_receipt(self, receipt: dict[str, Any]) -> dict[str, Any]:
+        """登记一张交场回执；同一交场单重复登记会被拒绝，保证只形成一次最终接场。"""
+        handover_id = int(receipt.get("handover_id", 0))
+        if handover_id in self._receipt_by_handover:
+            return self._receipt_by_handover[handover_id]
+        self._receipt_seq += 1
+        receipt["seq"] = self._receipt_seq
+        self._receipts.append(receipt)
+        self._receipt_by_handover[handover_id] = receipt
+        return receipt
+
+    def next_receipt_seq(self) -> int:
+        return self._receipt_seq + 1
+
+    def handover_receipt(self, handover_id: int) -> dict[str, Any] | None:
+        return self._receipt_by_handover.get(handover_id)
+
+    def booth_receipt(self, booth_no: str) -> dict[str, Any] | None:
+        for receipt in self._receipts:
+            if receipt.get("booth_no") == booth_no:
+                return receipt
+        return None
+
+    def receipts(self) -> list[dict[str, Any]]:
+        return list(self._receipts)
+
+    def record_recheck(self, recheck: dict[str, Any]) -> dict[str, Any]:
+        """登记一条复验请求（待复验或已驳回），返回带 id 的记录。"""
+        self._recheck_seq += 1
+        recheck["id"] = self._recheck_seq
+        recheck.setdefault("requested_at", time.time())
+        self._rechecks.append(recheck)
+        return recheck
+
+    def rechecks_for_booth(self, booth_no: str) -> list[dict[str, Any]]:
+        return [r for r in self._rechecks if r.get("booth_no") == booth_no]
+
+    def rechecks_for_item(self, checklist_id: int) -> list[dict[str, Any]]:
+        return [r for r in self._rechecks if int(r.get("checklist_id", 0)) == checklist_id]
+
+    def pending_recheck_for_item(self, checklist_id: int) -> dict[str, Any] | None:
+        for recheck in reversed(self.rechecks_for_item(checklist_id)):
+            if recheck.get("status") == "待复验":
+                return recheck
+        return None
 
     def rebuild_indices(self) -> None:
         """重建所有跨模块索引（在数据变更后调用）。"""

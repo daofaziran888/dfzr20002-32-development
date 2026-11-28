@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from app.schemas import RecheckPayload
 from app.services import exhibition
 
 exhibition_router = APIRouter(prefix="/api/exhibition", tags=["跨模块引擎"])
@@ -61,23 +62,48 @@ def booth_power_quota(booth_no: str) -> dict:
 
 @exhibition_router.post("/checklist/{checklist_id}/signoff")
 def checklist_signoff(checklist_id: int) -> dict:
-    """验收签收：巡检通过才能签收验收项。"""
-    validation = exhibition.validate_checklist_signoff(checklist_id)
-    if not validation["ok"]:
-        raise HTTPException(status_code=400, detail=validation["reason"])
+    """验收签收：巡检通过才能签收验收项；复验项签收后复验请求结案。"""
+    result = exhibition.signoff_checklist(checklist_id)
+    if not result["ok"]:
+        raise HTTPException(status_code=400, detail=result["reason"])
+    return result
 
-    item = exhibition.store.find("checklist", checklist_id)
-    item["status"] = "已确认"
-    item["pending"] = False
-    return {"ok": True, "reason": "签收完成", "item": item, "validation": validation}
+
+@exhibition_router.post("/checklist/{checklist_id}/reopen")
+def checklist_reopen(checklist_id: int, payload: RecheckPayload) -> dict:
+    """重开验收（复验请求）：已签收验收项凭补验原因重开。
+
+    展位已出具交场回执时，复验请求与现场接班签字冲突，请求被驳回留痕，
+    原回执与核销签收保持原样。冲突也是正常业务结果，统一返回 200 由调用方
+    按 ok/conflict 字段判断。
+    """
+    return exhibition.reopen_checklist(checklist_id, payload.reason, payload.operator)
 
 
 @exhibition_router.post("/handover/{handover_id}/confirm")
 def confirm_handover(handover_id: int) -> dict:
-    """交场确认：验收清单全部签收才能交场。"""
+    """交场确认：验收清单全部签收才能交场。
+
+    一张交场单只形成一次最终接场：已出具回执的交场单重送确认时
+    幂等返回原回执（idempotent=true，processed=false），不重复实办。
+    """
     result = exhibition.do_handover(handover_id)
     if not result["ok"]:
         raise HTTPException(status_code=400, detail=result["reason"])
+    return result
+
+
+@exhibition_router.get("/handover/{handover_id}/receipt")
+def handover_receipt(handover_id: int) -> dict:
+    """交场回执持续回查：按原交场单号查询办理回执。
+
+    已出具时返回回执、核销签收记录（关联验收编号）与复验请求记录，
+    并核对防火验收与现场交场手续是否对应同一办理；未出具时返回
+    交场单当前状态，作为按原编号继续办的入口。
+    """
+    result = exhibition.handover_receipt_info(handover_id)
+    if not result["ok"]:
+        raise HTTPException(status_code=404, detail=result["reason"])
     return result
 
 

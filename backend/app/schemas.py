@@ -29,3 +29,9 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+
+
+class RecheckPayload(BaseModel):
+    """复验请求：重开已签收验收项时必须给出补验原因。"""
+    reason: str = ""
+    operator: str = ""
